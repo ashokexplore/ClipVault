@@ -1,0 +1,171 @@
+<svg class="defs" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24">
+    <path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5-5-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z" />
+  </symbol>
+  <symbol id="i-star" viewBox="0 0 24 24">
+    <path d="M12 17.3l6.2 3.7-1.6-7 5.4-4.7-7.2-.6L12 2 9.2 8.7 2 9.3l5.4 4.7-1.6 7z" />
+  </symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24">
+    <path d="M16 9V4h1V2H7v2h1v5l-2 2v2h5v7l1 1 1-1v-7h5v-2z" />
+  </symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24">
+    <path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+  </symbol>
+</svg>
+
+<header class="bar">
+  <span class="brand">ClipVault</span>
+  <label class="search">
+    <svg class="icon"><use href="#i-search" /></svg>
+    <input
+      #searchBox
+      type="text"
+      placeholder="Search clipboard history"
+      aria-label="Search clipboard history"
+      autocomplete="off"
+      spellcheck="false"
+      [value]="search()"
+      (input)="onSearch(searchBox.value)"
+    />
+    @if (search()) {
+      <button type="button" class="clear" aria-label="Clear search" (click)="onSearch(''); searchBox.focus()">
+        ✕
+      </button>
+    }
+  </label>
+  @if (connected) {
+    <span class="status" [class.paused]="paused()">
+      <span class="dot"></span>{{ paused() ? 'Paused' : 'Monitoring' }}
+    </span>
+    <button matButton="outlined" type="button" class="pause" (click)="togglePause()">
+      {{ paused() ? 'Resume Monitoring' : 'Pause Monitoring' }}
+    </button>
+  } @else {
+    <span class="status">Not running inside ClipVault</span>
+  }
+</header>
+
+<main class="panes">
+  <nav class="nav" aria-label="Categories">
+    <button type="button" class="nav-item" [class.active]="filter() === 'all'" (click)="setFilter('all')">
+      <span>All</span><span class="n">{{ counts().all | number }}</span>
+    </button>
+    <button type="button" class="nav-item" [class.active]="filter() === 'pinned'" (click)="setFilter('pinned')">
+      <span>Pinned</span><span class="n">{{ counts().pinned | number }}</span>
+    </button>
+    <button
+      type="button"
+      class="nav-item"
+      [class.active]="filter() === 'favorites'"
+      (click)="setFilter('favorites')"
+    >
+      <span>Favorites</span><span class="n">{{ counts().favorites | number }}</span>
+    </button>
+    <div class="nav-title">Categories</div>
+    @for (c of categories; track c.id) {
+      <button type="button" class="nav-item" [class.active]="filter() === c.id" (click)="setFilter(c.id)">
+        <span>{{ c.label }}</span><span class="n">{{ counts().categories[c.id] || 0 | number }}</span>
+      </button>
+    }
+    <span class="spacer"></span>
+    <button matButton type="button" class="clear-all" [disabled]="!counts().all" (click)="clearAll()">
+      Clear All History
+    </button>
+  </nav>
+
+  <section class="history" aria-label="Clipboard history">
+    @if (items().length) {
+      <cdk-virtual-scroll-viewport itemSize="60" class="viewport" (scrolledIndexChange)="onScrolled($event)">
+        <div
+          class="row"
+          role="button"
+          tabindex="0"
+          *cdkVirtualFor="let item of items(); trackBy: trackById"
+          [class.active]="item.id === selectedId()"
+          (click)="selectedId.set(item.id)"
+          (keydown.enter)="selectedId.set(item.id)"
+        >
+          <div class="row-text">
+            <span class="preview"><span class="tag">[{{ tag(item.category) }}]</span> {{ preview(item) }}</span>
+            <span class="meta">
+              Copied: {{ item.lastCopiedAt | date: 'MMM d y h:mm a' }}
+              @if (item.copyCount > 1) {
+                · Copied {{ item.copyCount | number }} times
+              }
+            </span>
+          </div>
+          @if (item.pinned) {
+            <svg class="icon mark" aria-label="Pinned"><use href="#i-pin" /></svg>
+          }
+          @if (item.favorite) {
+            <svg class="icon mark star" aria-label="Favorite"><use href="#i-star" /></svg>
+          }
+          <button type="button" class="copy" [class.done]="copiedId() === item.id" (click)="copy(item.id, $event)">
+            {{ copiedId() === item.id ? 'Copied ✓' : 'Copy' }}
+          </button>
+        </div>
+      </cdk-virtual-scroll-viewport>
+    } @else {
+      <div class="empty">
+        @if (search()) {
+          <p class="empty-title">No matches</p>
+          <p>Nothing in this view contains “{{ search() }}”.</p>
+        } @else if (filter() !== 'all') {
+          <p class="empty-title">Nothing here yet</p>
+        } @else {
+          <p class="empty-title">Nothing copied yet</p>
+          <p>Copy any text and it will appear here automatically.</p>
+        }
+      </div>
+    }
+  </section>
+
+  <aside class="details" aria-label="Details">
+    @if (selected(); as item) {
+      <div class="actions">
+        <button matButton="filled" type="button" (click)="copy(item.id)">
+          {{ copiedId() === item.id ? 'Copied ✓' : 'Copy Again' }}
+        </button>
+        <span class="spacer"></span>
+        <button
+          type="button"
+          class="toggle"
+          [class.on]="item.pinned"
+          [attr.aria-pressed]="!!item.pinned"
+          [title]="item.pinned ? 'Unpin' : 'Pin (pinned items never expire)'"
+          (click)="togglePin(item)"
+        >
+          <svg class="icon"><use href="#i-pin" /></svg>
+        </button>
+        <button
+          type="button"
+          class="toggle star"
+          [class.on]="item.favorite"
+          [attr.aria-pressed]="!!item.favorite"
+          [title]="item.favorite ? 'Remove from favorites' : 'Add to favorites'"
+          (click)="toggleFavorite(item)"
+        >
+          <svg class="icon"><use href="#i-star" /></svg>
+        </button>
+        <button type="button" class="toggle" title="Delete this item" (click)="remove(item)">
+          <svg class="icon"><use href="#i-trash" /></svg>
+        </button>
+      </div>
+      <dl class="facts">
+        <div><dt>Category</dt><dd>{{ label(item.category) }}</dd></div>
+        <div><dt>Copied</dt><dd>{{ item.copyCount | number }} {{ item.copyCount === 1 ? 'time' : 'times' }}</dd></div>
+        <div><dt>Last copied</dt><dd>{{ item.lastCopiedAt | date: 'MMM d y h:mm a' }}</dd></div>
+        <div><dt>First copied</dt><dd>{{ item.firstCopiedAt | date: 'MMM d y h:mm a' }}</dd></div>
+        <div><dt>Length</dt><dd>{{ item.length | number }} characters</dd></div>
+      </dl>
+      @if (shown(); as text) {
+        <pre class="content">{{ text }}</pre>
+        @if (text.length < item.length) {
+          <p class="cut">Showing the first {{ text.length | number }} characters. Copy Again restores all of it.</p>
+        }
+      }
+    } @else {
+      <div class="empty"><p>Select an item to preview it.</p></div>
+    }
+  </aside>
+</main>
